@@ -41,3 +41,42 @@ T_arr lzw_decode(const vector<int>& encoded, const T_arr& alphabet) {
     }
     return decoded;
 }
+
+
+int get_bit_width(size_t x) {
+    return x <= 1 ? 1 : __lg(x) + (x & (x - 1) ? 1 : 0);
+}
+string lzw_encode(const string& data) {
+    if (data.empty()) return "";
+    if (data.find_first_not_of("01") != string::npos) throw invalid_argument("nonbinary LZW input");
+    vector<array<int, 2>> dict(2);
+    string encoded;
+    auto emit = [&](int code) {
+        for (int i = get_bit_width(dict.size()) - 1; i >= 0; --i) encoded += char('0' + ((code >> i) & 1));
+    };
+    int cur = data[0] - '0';
+    for (size_t i = 1; i < data.size(); ++i) {
+        int bit = data[i] - '0';
+        if (dict[cur][bit]) cur = dict[cur][bit];
+        else {
+            emit(cur);
+            dict[cur][bit] = dict.size();
+            dict.push_back({});
+            cur = bit;
+        }
+    }
+    emit(cur);
+    return encoded;
+}
+string lzw_decode(const string& encoded) {
+    if (encoded.find_first_not_of("01") != string::npos) throw invalid_argument("nonbinary LZW input");
+    vector<int> codes;
+    for (size_t pos = 0; pos < encoded.size();) {
+        int width = get_bit_width(codes.size() + 2), code = 0;
+        if (encoded.size() - pos < width) throw invalid_argument("truncated LZW code");
+        for (int i = 0; i < width; ++i) code = (code << 1) | (encoded[pos++] - '0');
+        if (code > codes.size() + 1) throw invalid_argument("invalid LZW code");
+        codes.push_back(code);
+    }
+    return lzw_decode(codes, string("01"));
+}

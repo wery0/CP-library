@@ -1,64 +1,53 @@
-from os import system, name
-from time import sleep
-import filecmp
+import argparse
+import subprocess
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
-def compile_file(path):
-    system("g++.exe " + path + ".cpp -o " + path + ".exe")
+def compile_file(path, exe):
+    source = path if path.suffix == ".cpp" else Path(str(path) + ".cpp")
+    subprocess.run(["g++", "-std=c++20", str(source), "-o", str(exe)], check=True)
+    return exe
 
 
-#enter full paths to generator, good solution, bad solution
-path_gen = "???"
-path_ok = "???"
-path_bad = "???"
+def run(exe, data=b""):
+    return subprocess.run([str(exe)], input=data, stdout=subprocess.PIPE,
+                          check=True, timeout=args.timeout).stdout
 
 
-def go():
-    system(path_gen+".exe > gen_output.txt")
-    system(path_ok + ".exe < gen_output.txt > ok_output.txt")
-    system(path_bad + ".exe < gen_output.txt > bad_output.txt")
-    f1 = ".\\ok_output.txt"
-    f2 = ".\\bad_output.txt"
-    res = filecmp.cmp(f1, f2)
-    if not res:
-        print("Input:")
-        print(open(".\\gen_output.txt").read())
-        print()
-        print("Good:")
-        print(open(f1).read())
-        print()
-        print("Bad:")
-        print(open(f2).read())
-        print()
-    return res
+def save_case(data):
+    with NamedTemporaryFile(dir=".", prefix="stress-", suffix=".txt", delete=False) as f:
+        f.write(data)
+    print("Failing input saved to", f.name, flush=True)
 
 
-def clear():
-    # for windows
-    if name == 'nt':
-        _ = system('cls')
+parser = argparse.ArgumentParser()
+parser.add_argument("generator", type=Path)
+parser.add_argument("good", type=Path)
+parser.add_argument("bad", type=Path)
+parser.add_argument("--tests", type=int, default=500)
+parser.add_argument("--timeout", type=float, default=5)
+args = parser.parse_args()
+if args.tests <= 0 or args.timeout <= 0:
+    parser.error("tests and timeout must be positive")
 
-    # for mac and linux(here, os.name is 'posix')
-    else:
-        _ = system('clear')
-
-print("Compiling generator...")
-compile_file(path_gen)
-print("Compiling good solution...")
-compile_file(path_ok)
-print("Compiling bad solution...")
-compile_file(path_bad)
-found = False
-for i in range(500):
-    print("----------------- Test", i+1, "-----------------")
-    res = go()
-    if not res:
-    	found = True
-    	break
-system("del .\\ok_output.txt")
-system("del .\\gen_output.txt")
-system("del .\\bad_output.txt")
-if found:
-	print("Found!")
-else:
-    print("Not found!")
+with TemporaryDirectory() as tmp:
+    gen = compile_file(args.generator, Path(tmp) / "gen.exe")
+    good = compile_file(args.good, Path(tmp) / "good.exe")
+    bad = compile_file(args.bad, Path(tmp) / "bad.exe")
+    for i in range(args.tests):
+        print("----------------- Test", i + 1, "-----------------", flush=True)
+        data = run(gen)
+        try:
+            expected = run(good, data)
+            actual = run(bad, data)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            save_case(data)
+            raise
+        if actual != expected:
+            save_case(data)
+            print("Input:", data)
+            print("Good:", expected)
+            print("Bad:", actual)
+            raise SystemExit(1)
+    print("All tests passed")
